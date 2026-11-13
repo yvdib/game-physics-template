@@ -1,16 +1,13 @@
-#pragma once
-
 #include "Scene.h"
-#include <glm/glm.hpp>
 
 class Scene2 : public Scene
 {
 public:
-    void init() override;
-    void simulateStep() override;
-    void onDraw(Renderer& renderer) override;
-    void onGUI() override;
-
+    virtual void init() override;
+    virtual void simulateStep() override;
+    virtual void onDraw(Renderer& renderer) override;
+    virtual void onGUI() override;
+private:
 private:
     glm::vec3 x0, x1;
     glm::vec3 v0, v1;
@@ -21,4 +18,8 @@ private:
 
     float L = 1.0f; // rest length
     float dt = 0.005f;
+
+    State currentState;
+    float currentTime = 0.0f;
+    System system;
 };

@@ -1,297 +1,357 @@
 #include "Scene4.h"
 #include <imgui.h>
-#include <cmath>
+#include <set>
 
-void Scene4::init()
+
+Scene4::RandomSystem Scene4::generateRandomSystem(
+        const RandomConfig& config)
 {
-    dt = 0.005f;
-    gravity = 9.81f;
-    method = 0;
+    std::mt19937 gen(config.seed);
 
+    std::normal_distribution<float> posDist(
+            config.posMean, config.posStdDev);
+
+    std::normal_distribution<float> velDist(
+            config.velMean, config.velStdDev);
+
+    std::normal_distribution<float> massDist(
+            config.massMean, config.massStdDev);
+
+    std::normal_distribution<float> stiffnessDist(
+            config.stiffnessMean, config.stiffnessStdDev);
+
+    std::normal_distribution<float> restLengthDist(
+            config.restLengthMean, config.restLengthStdDev);
+
+    std::uniform_real_distribution<float> colorDist(0.0f, 1.0f);
+
+    RandomSystem randomSystem;
+
+    const unsigned int numPoints = config.num_points;
+
+    // Resize state and mass vectors
+    randomSystem.state.positions.resize(numPoints);
+    randomSystem.state.velocities.resize(numPoints);
+    randomSystem.system.masses.resize(numPoints);
+
+    // ---------------------------------------------------------
+    // Generate central mass point
+    // ---------------------------------------------------------
+
+    randomSystem.state.positions[0] = glm::vec3(0.0f);
+
+    randomSystem.state.velocities[0] = glm::vec3(
+            velDist(gen),
+            velDist(gen),
+            velDist(gen)
+    );
+
+    randomSystem.system.masses[0] =
+            std::max(massDist(gen), config.massMin);
+
+    // ---------------------------------------------------------
+    // Generate outer mass points
+    // ---------------------------------------------------------
+
+    for (unsigned int i = 1; i < numPoints; ++i)
+    {
+        // Distribute points evenly around the center
+        float angle = 2.0f * glm::pi<float>() *
+                      static_cast<float>(i - 1) /
+                      static_cast<float>(numPoints - 1);
+
+        // Random distance from the center
+        float radius = std::max(posDist(gen), 0.5f);
+
+        randomSystem.state.positions[i] = glm::vec3(
+                radius * std::cos(angle),
+                radius * std::sin(angle),
+                0.0f
+        );
+
+        // Random initial velocity
+        randomSystem.state.velocities[i] = glm::vec3(
+                velDist(gen),
+                velDist(gen),
+                velDist(gen)
+        );
+
+        // Random mass
+        randomSystem.system.masses[i] =
+                std::max(massDist(gen), config.massMin);
+    }
+
+    // ---------------------------------------------------------
+    // Generate springs (center -> outer points only)
+    // ---------------------------------------------------------
+
+    for (unsigned int i = 1; i < numPoints; ++i)
+    {
+        Spring spring;
+
+        spring.a = 0;
+        spring.b = static_cast<int>(i);
+
+        spring.springConstant =
+                std::max(stiffnessDist(gen), config.stiffnessMin);
+
+        // Use initial distance as basis for rest length
+        float initialDistance = glm::length(
+                randomSystem.state.positions[i] -
+                randomSystem.state.positions[0]
+        );
+
+        spring.restLength = std::max(
+                restLengthDist(gen),
+                config.restLengthMin
+        );
+
+        randomSystem.springs.push_back(spring);
+    }
+
+    // Register spring forces in the physical system
+    randomSystem.system.forces.push_back(
+            springForce(randomSystem.springs)
+    );
+
+    // ---------------------------------------------------------
+    // Generate random point colors
+    // ---------------------------------------------------------
+
+    pointColors.resize(numPoints);
+
+    for (auto& color : pointColors)
+    {
+        color = glm::vec4(
+                colorDist(gen),
+                colorDist(gen),
+                colorDist(gen),
+                1.0f
+        );
+    }
+
+    return randomSystem;
+}
+
+
+
+void Scene4::init() {
+    collision.planes.emplace_back(glm::vec3(-boxSize/2, 0, 0), glm::vec3( 1, 0, 0));
+    collision.planes.emplace_back(glm::vec3( boxSize/2, 0, 0), glm::vec3(-1, 0, 0));
+    collision.planes.emplace_back(glm::vec3(0, 0, -boxSize/2), glm::vec3( 0, 0, 1));
+    collision.planes.emplace_back(glm::vec3(0, 0,  boxSize/2), glm::vec3( 0, 0,-1));
+    collision.planes.emplace_back(glm::vec3(0, -boxSize/2, 0), glm::vec3( 0, 1, 0));
+    collision.planes.emplace_back(glm::vec3(0,  boxSize/2, 0), glm::vec3( 0,-1, 0));
     resetSimulation();
 }
 
-void Scene4::resetSimulation()
-{
-    points.clear();
-    springs.clear();
-
-    const int rows = 3;
-    const int columns = 4;
-    const float spacing = 0.7f;
-    const float height = 2.5f;
-    const float stiffness = 80.0f;
-
-    // Create mass points
-    for (int row = 0; row < rows; row++)
-    {
-        for (int col = 0; col < columns; col++)
-        {
-            MassPoint point;
-
-            point.position = glm::vec3(
-                (col - 1.5f) * spacing,
-                height,
-                (row - 1.0f) * spacing
-            );
-
-            point.velocity = glm::vec3(0.0f);
-            point.mass = 1.0f;
-
-            points.push_back(point);
-        }
+void Scene4::resetSimulation(unsigned int seed) {
+    State initialState;
+    RandomConfig config;
+    config.seed = seed;
+    RandomSystem randomSystem = generateRandomSystem(config);
+    currentState = randomSystem.state;
+    system = randomSystem.system;
+    springs = randomSystem.springs;
+    /*if (enableGravity) {
+        system.forces.push_back(gravityForce(9.81f));
     }
+     */
 
-    // Create horizontal and vertical springs
-    for (int row = 0; row < rows; row++)
-    {
-        for (int col = 0; col < columns; col++)
-        {
-            int current = row * columns + col;
-
-            // Connect to the neighbour on the right
-            if (col < columns - 1)
-            {
-                int right = current + 1;
-
-                springs.push_back({
-                    current,
-                    right,
-                    spacing,
-                    stiffness
-                });
-            }
-
-            // Connect to the neighbour below
-            if (row < rows - 1)
-            {
-                int below = current + columns;
-
-                springs.push_back({
-                    current,
-                    below,
-                    spacing,
-                    stiffness
-                });
-            }
-        }
-    }
-
-    selectedPoint = 0;
+    currentTime = 0.0f; // Reset the simulation time
 }
 
-std::vector<glm::vec3> Scene4::computeAccelerations(
-    const std::vector<glm::vec3>& positions) const
-{
-    std::vector<glm::vec3> forces(points.size());
-
-    // Gravity
-    for (int i = 0; i < points.size(); i++)
-    {
-        forces[i] = glm::vec3(0.0f, -gravity * points[i].mass, 0.0f);
-    }
-
-    // Spring forces
-    for (const Spring& spring : springs)
-    {
-        int a = spring.pointA;
-        int b = spring.pointB;
-
-        glm::vec3 d = positions[b] - positions[a];
-        float length = glm::length(d);
-
-        if (length < 1e-6f)
-            continue;
-
-        glm::vec3 force =
-            spring.stiffness *
-            (length - spring.restLength) *
-            d / length;
-
-        forces[a] += force;
-        forces[b] -= force;
-    }
-
-    // Convert forces into accelerations
-    std::vector<glm::vec3> accelerations(points.size());
-
-    for (int i = 0; i < points.size(); i++)
-    {
-        accelerations[i] = forces[i] / points[i].mass;
-    }
-
-    return accelerations;
-}
-
-void Scene4::resolveGroundCollision(
-    std::vector<glm::vec3>& positions,
-    std::vector<glm::vec3>& velocities) const
-{
-    const float radius = 0.08f;
-    const float restitution = 0.2f;
-
-    for (int i = 0; i < positions.size(); i++)
-    {
-        if (positions[i].y < radius)
-        {
-            positions[i].y = radius;
-
-            // Reverse downward velocity with some energy loss
-            if (velocities[i].y < 0.0f)
-            {
-                velocities[i].y *= -restitution;
-            }
-
-            // Reduce horizontal velocity through friction
-            velocities[i].x *= 0.98f;
-            velocities[i].z *= 0.98f;
-        }
-    }
-}
 
 void Scene4::simulateStep()
 {
-    int n = points.size();
-
-    // Store the current state
-    std::vector<glm::vec3> positions(n);
-    std::vector<glm::vec3> velocities(n);
-
-    for (int i = 0; i < n; i++)
+    // User interaction: apply velocity to the first mass point
+    if (!currentState.positions.empty() &&
+        ImGui::IsMouseReleased(ImGuiMouseButton_Right))
     {
-        positions[i] = points[i].position;
-        velocities[i] = points[i].velocity;
-    }
+        auto drag = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
 
-    // Calculate accelerations at the beginning
-    std::vector<glm::vec3> accelerations =
-        computeAccelerations(positions);
-
-    if (method == 0) // Euler
-    {
-        for (int i = 0; i < n; i++)
+        if (drag.x != 0.0f || drag.y != 0.0f)
         {
-            positions[i] += dt * velocities[i];
-            velocities[i] += dt * accelerations[i];
-        }
-    }
-    else if (method == 1) // Midpoint
-    {
-        // Estimate the state at the midpoint
-        std::vector<glm::vec3> midPositions(n);
-        std::vector<glm::vec3> midVelocities(n);
+            glm::vec3 dx = drag.x * right;
+            glm::vec3 dy = -drag.y * up;
 
-        for (int i = 0; i < n; i++)
-        {
-            midPositions[i] =
-                positions[i] + 0.5f * dt * velocities[i];
-
-            midVelocities[i] =
-                velocities[i] + 0.5f * dt * accelerations[i];
+            currentState.velocities[0] +=
+                    (dx + dy) * 0.005f;
         }
 
-        // Handle collisions at the estimated midpoint
-        resolveGroundCollision(midPositions, midVelocities);
-
-        // Calculate accelerations at the midpoint
-        std::vector<glm::vec3> midAccelerations =
-            computeAccelerations(midPositions);
-
-        // Update using midpoint values
-        for (int i = 0; i < n; i++)
-        {
-            positions[i] += dt * midVelocities[i];
-            velocities[i] += dt * midAccelerations[i];
-        }
+        ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
     }
 
-    // Resolve collisions after the integration step
-    resolveGroundCollision(positions, velocities);
-
-    // Store the updated state
-    for (int i = 0; i < n; i++)
+    // Integration
+    switch (integrationMethod)
     {
-        points[i].position = positions[i];
-        points[i].velocity = velocities[i];
+        case IntegrationMethod::Euler:
+            currentState = integrateEuler(
+                    currentTime, currentState, dt, system);
+            break;
+
+        case IntegrationMethod::Midpoint:
+            currentState = integrateMidpoint(
+                    currentTime, currentState, dt, system);
+            break;
+
+        case IntegrationMethod::RK4:
+            currentState = integrateRK4(
+                    currentTime, currentState, dt, system);
+            break;
+
+        default:
+            throw std::runtime_error("Unknown integration method");
     }
+
+    // Collision detection
+    collision.resolve(currentState);
+
+    currentTime += dt;
 }
+
+
+
+
 
 void Scene4::onDraw(Renderer& renderer)
 {
-    // Draw the ground
-    renderer.drawWireCube(
-        glm::vec3(0.0f, -0.05f, 0.0f),
-        glm::vec3(5.0f, 0.05f, 5.0f),
-        glm::vec3(0.5f, 0.5f, 0.5f)
-    );
-
-    // Draw springs
-    for (const Spring& spring : springs)
-    {
-        glm::vec3 a = points[spring.pointA].position;
-        glm::vec3 b = points[spring.pointB].position;
-
-        renderer.drawLine(a, b, glm::vec3(1.0f, 1.0f, 1.0f));
-    }
-
     // Draw mass points
-    for (const MassPoint& point : points)
+    for (size_t i = 0; i < currentState.positions.size(); ++i)
     {
         renderer.drawSphere(
-            point.position,
-            0.08f,
-            glm::vec4(1.0f, 0.2f, 0.2f, 1.0f)
+                currentState.positions[i],
+                0.1f,
+                pointColors[i]
         );
     }
+
+    // Draw springs
+    for (const auto& spring : springs)
+    {
+        const glm::vec3& posA = currentState.positions[spring.a];
+        const glm::vec3& posB = currentState.positions[spring.b];
+
+        renderer.drawLine(
+                posA,
+                posB,
+                glm::vec4(1, 0, 0, 1)
+        );
+    }
+
+    // Draw simulation box
+    renderer.drawWireCube(
+            glm::vec3(0),
+            glm::vec3(boxSize),
+            glm::vec3(1)
+    );
+
+    // Update camera directions for mouse interaction
+    glm::mat4 inverseCamera = glm::inverse(renderer.camera.viewMatrix);
+
+    right = glm::vec3(
+            inverseCamera * glm::vec4(1, 0, 0, 0)
+    );
+
+    up = glm::vec3(
+            inverseCamera * glm::vec4(0, 1, 0, 0)
+    );
 }
+
+
 
 void Scene4::onGUI()
 {
-    const char* methods[] = { "Euler", "Midpoint" };
-
-    ImGui::Combo(
-        "Integration Method",
-        &method,
-        methods,
-        2
-    );
-
-    ImGui::SliderFloat(
-        "Time step",
-        &dt,
-        0.0001f,
-        0.02f,
-        "%.4f"
-    );
-
-    ImGui::SliderFloat(
-        "Gravity",
-        &gravity,
-        0.0f,
-        20.0f
-    );
-
     if (ImGui::Button("Reset Simulation"))
     {
         resetSimulation();
     }
 
-    ImGui::Separator();
+    static char buffer[256] = "4";
 
-    ImGui::Text("Mass point interaction");
-
-    ImGui::SliderInt(
-        "Selected point",
-        &selectedPoint,
-        0,
-        static_cast<int>(points.size()) - 1
+    ImGui::InputText(
+            "Random Seed",
+            buffer,
+            sizeof(buffer),
+            ImGuiInputTextFlags_CharsDecimal
     );
 
-    if (ImGui::Button("Apply upward impulse"))
+    /*if (ImGui::Button("Generate Random System"))
     {
-        points[selectedPoint].velocity.y += 2.5f;
+        try
+        {
+            unsigned int newSeed = std::stoul(buffer);
+            resetSimulation(newSeed);
+        }
+        catch (const std::exception&)
+        {
+            // Invalid seed
+        }
     }
+     */
+
+    ImGui::Separator();
+
+    ImGui::DragFloat(
+            "Time step",
+            &dt,
+            0.0005f,
+            0.0001f,
+            0.05f,
+            "%.4f"
+    );
+
+    ImGui::Text("Integration Method");
+
+    const char* currentMethod =
+            integrationMethodNames[
+                    static_cast<int>(integrationMethod)
+            ].c_str();
+
+    if (ImGui::BeginCombo("##IntegrationMethod", currentMethod))
+    {
+        if (ImGui::Selectable("Euler"))
+            integrationMethod = IntegrationMethod::Euler;
+
+        if (ImGui::Selectable("Midpoint"))
+            integrationMethod = IntegrationMethod::Midpoint;
+
+        if (ImGui::Selectable("RK4"))
+            integrationMethod = IntegrationMethod::RK4;
+
+        ImGui::EndCombo();
+    }
+
+    ImGui::Separator();
+
+    // Random force interaction
+    if (ImGui::Button("Apply random impulse"))
+    {
+        std::uniform_real_distribution<float> distribution(-1.0f, 1.0f);
+
+        for (auto& velocity : currentState.velocities)
+        {
+            velocity += randomForceStrength * glm::vec3(
+                    distribution(interactionGenerator),
+                    distribution(interactionGenerator),
+                    distribution(interactionGenerator)
+            );
+        }
+    }
+
+    ImGui::DragFloat(
+            "Random force strength",
+            &randomForceStrength,
+            0.05f,
+            0.5f,
+            10.0f,
+            "%.2f"
+    );
+
+    //ImGui::Checkbox("Enable Gravity", &enableGravity);
+
+    ImGui::Text(
+            "Simulation time: %.2f",
+            currentTime
+    );
 }
-
-
-
