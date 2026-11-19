@@ -2,8 +2,6 @@
 #pragma once
 
 #include "Renderer.h"
-#include "MassPoint.h"
-#include "Spring.h"
 
 #include <vector>
 #include <string>
