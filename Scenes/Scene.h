@@ -1,5 +1,8 @@
 #pragma once
 #include "Renderer.h"
+#include <vector>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 /// @brief Scene base class. **Run `cmake . -B build` after adding new files to the scenes folder**
 ///
@@ -24,4 +27,62 @@ public:
     /// @brief Define the GUI for the scene. Gets called every frame after onDraw.
     virtual void onGUI() {};
     virtual ~Scene() = default;
+
+    // ---------------------------------------------------------
+    // Rigid Body
+    // ---------------------------------------------------------
+
+    struct RigidBody
+    {
+        // physical properties
+        float M; // total mass
+        glm::vec3 extent; // describes length, width and height of the rigid body
+
+        // position and velocity of center of mass in world space
+        glm::vec3 x_cm;
+        glm::vec3 v_cm;
+
+        // orientation and rotation
+        glm::quat r; // orientation quaternion
+        glm::vec3 L; // angular momentum
+        glm::vec3 w; // angular velocity
+
+        // inertia tensor
+        glm::mat3 I_0_inv; // inverse inertia tensor (body space)
+
+        // external forces
+        glm::vec3 F; // total external forces
+        glm::vec3 q; // total torque
+
+        // Get current rotation matrix from quaternion
+        [[nodiscard]] glm::mat3 getRot_r() const
+        {
+            return glm::mat3_cast(r);
+        }
+
+    };
+
+    // multiple rigid bodies
+    std::vector<RigidBody> bodies;
+
+    // initialize physical properties of a box
+    void initializeBox(
+            RigidBody& body,
+            float M,
+            const glm::vec3& extent,
+            const glm::vec3& x_cm,
+            const glm::vec3 &v_cm,
+            const glm::quat& r,
+            const glm::vec3& L
+    );
+
+    // perform one simulation step
+    void simulateStep(RigidBody& body, float dt);
+
+private:
+    // calculate inertia tensor body space
+    glm::mat3 calculateIntertia(float mass, const glm::vec3& extent);
+
+    // calculate world-space inverse inertia tensor world space
+    glm::mat3 calculateWorldInverseInertia(const RigidBody& body);
 };
