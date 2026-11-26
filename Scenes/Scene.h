@@ -79,10 +79,14 @@ public:
     // perform one simulation step
     void simulateStep(RigidBody& body, float dt);
 
+    // update F and q for simulateStep
+    void applyForce(RigidBody &body, const glm::vec3 &force, const glm::vec3 &worldPoint);
+
 private:
     // calculate inertia tensor body space
     glm::mat3 calculateIntertia(float mass, const glm::vec3& extent);
 
     // calculate world-space inverse inertia tensor world space
     glm::mat3 calculateWorldInverseInertia(const RigidBody& body);
+
 };
