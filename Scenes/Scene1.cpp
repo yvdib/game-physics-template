@@ -19,6 +19,7 @@ void Scene1::init()
     glm::vec3 L(0.0f, 0.0f, 0.0f);
 
     initializeBox(box, mass, extent, x_cm, v_cm, r, L);
+    applyForce(box, glm::vec3(1, 1, 0), glm::vec3(0.3, 0.5, 0.25));
 
     // Integrate for one single time step with dt = 2
     float dt = 2.0f;

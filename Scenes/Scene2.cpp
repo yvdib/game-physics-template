@@ -1,11 +1,8 @@
 #include "Scene2.h"
 #include <imgui.h>
-#include <glm/gtc/constants.hpp>
 #include <algorithm>
-#include <cmath>
 
-void Scene2::init()
-{
+void Scene2::init() {
     bodies.clear();
 
     RigidBody box;
@@ -13,23 +10,21 @@ void Scene2::init()
     glm::vec3 extent(1.0f, 0.6f, 0.5f);
     glm::quat r = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 0, 1));
 
-    // initializeBox legt auch die Anfangskraft (1,1,0) am Punkt (0.3,0.5,0.25) an,
-    // die im ersten simulateStep verbraucht wird
     initializeBox(box, mass, extent, glm::vec3(0.0f), glm::vec3(0.0f), r, glm::vec3(0.0f));
+    applyForce(box, glm::vec3(1, 1, 0), glm::vec3(0.3, 0.5, 0.25));
+
     bodies.push_back(box);
 
     lastForce = glm::vec3(0.0f);
 }
 
-void Scene2::simulateStep()
-{
+void Scene2::simulateStep() {
     if (paused || bodies.empty()) return;
-    RigidBody& body = bodies[0];
+    RigidBody &body = bodies[0];
 
-    // Tastatur nur auswerten, wenn nicht gerade in ein GUI-Feld getippt wird
+    // Process keyboard input only when the user is not currently typing in a GUI field
     glm::vec3 f(0.0f);
-    if (!ImGui::GetIO().WantTextInput)
-    {
+    if (!ImGui::GetIO().WantTextInput) {
         if (ImGui::IsKeyDown(ImGuiKey_W)) f.y += keyForce;
         if (ImGui::IsKeyDown(ImGuiKey_S)) f.y -= keyForce;
         if (ImGui::IsKeyDown(ImGuiKey_D)) f.x += keyForce;
@@ -39,11 +34,9 @@ void Scene2::simulateStep()
     }
     lastForce = f;
 
-    for (int s = 0; s < stepsPerFrame; ++s)
-    {
-        if (f != glm::vec3(0.0f))
-        {
-            // Angriffspunkt: Schwerpunkt oder Ecke (+,+,+) des Quaders (Weltkoordinaten)
+    for (int s = 0; s < stepsPerFrame; ++s) {
+        if (f != glm::vec3(0.0f)) {
+            // Attack point: Center of mass or corner (+,+,+) of the cuboid (world coordinates)
             glm::vec3 point = forceAtCenter
                               ? body.x_cm
                               : body.x_cm + body.getRot_r() * (body.extent * 0.5f);
@@ -53,15 +46,14 @@ void Scene2::simulateStep()
     }
 }
 
-void Scene2::onDraw(Renderer& renderer)
-{
+void Scene2::onDraw(Renderer &renderer) {
     Scene::onDraw(renderer);
     if (bodies.empty()) return;
-    const RigidBody& body = bodies[0];
+    const RigidBody &body = bodies[0];
 
     renderer.drawCube(body.x_cm, body.r, body.extent, glm::vec4(0.2f, 0.7f, 1.0f, 1.0f));
 
-    // Angriffspunkt der Tastaturkraft als kleiner roter Würfel
+    // Point of application of the keyboard force, represented as a small red cube
     glm::vec3 point = forceAtCenter
                       ? body.x_cm
                       : body.x_cm + body.getRot_r() * (body.extent * 0.5f);
@@ -69,8 +61,7 @@ void Scene2::onDraw(Renderer& renderer)
     renderer.drawCube(point, id, glm::vec3(0.06f), glm::vec4(1.0f, 0.2f, 0.2f, 1.0f));
 }
 
-void Scene2::onGUI()
-{
+void Scene2::onGUI() {
     ImGui::Begin("Simulation");
 
     ImGui::InputFloat("dt", &dt, 0.001f, 0.01f, "%.4f");
@@ -86,9 +77,8 @@ void Scene2::onGUI()
     ImGui::TextUnformatted("W/S: +y/-y | D/A: +x/-x | E/Q: +z/-z");
     ImGui::Text("Aktuelle Kraft: %.2f %.2f %.2f", lastForce.x, lastForce.y, lastForce.z);
 
-    if (!bodies.empty())
-    {
-        const RigidBody& b = bodies[0];
+    if (!bodies.empty()) {
+        const RigidBody &b = bodies[0];
         glm::vec3 P = b.M * b.v_cm;
         float Ekin = 0.5f * b.M * glm::dot(b.v_cm, b.v_cm);
         float Erot = 0.5f * glm::dot(b.w, b.L);

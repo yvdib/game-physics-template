@@ -19,8 +19,6 @@ void Scene::initializeBox(Scene::RigidBody &body, float M, const glm::vec3 &exte
     body.q = glm::vec3(0.0f);
     body.I_0_inv = glm::inverse(calculateIntertia(M, extent));
     body.w = calculateWorldInverseInertia(body) * L;
-
-    applyForce(body, glm::vec3(1, 1, 0), glm::vec3(0.3, 0.5, 0.25));
 }
 
 glm::mat3 Scene::calculateIntertia(float mass, const glm::vec3 &extent) {
