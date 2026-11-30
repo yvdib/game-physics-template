@@ -70,3 +70,63 @@ void Scene::simulateStep(Scene::RigidBody &body, float dt)
     body.F = glm::vec3(0.0f);
     body.q = glm::vec3(0.0f);
 }
+
+bool Scene::resolveCollision(Scene::RigidBody& bodyA, Scene::RigidBody& bodyB,
+                             const glm::vec3& collisionPoint,
+                             const glm::vec3& normal,
+                             float restitution)
+{
+    if (bodyA.isStatic && bodyB.isStatic) {
+        return false;
+    }
+
+    // Lever arms in world space
+    glm::vec3 x_a = collisionPoint - bodyA.x_cm;
+    glm::vec3 x_b = collisionPoint - bodyB.x_cm;
+
+    // Instantaneous velocities at the collision point
+    glm::vec3 v_a_point = bodyA.isStatic ? glm::vec3(0.0f) : (bodyA.v_cm + glm::cross(bodyA.w, x_a));
+    glm::vec3 v_b_point = bodyB.isStatic ? glm::vec3(0.0f) : (bodyB.v_cm + glm::cross(bodyB.w, x_b));
+
+    // Relative velocity along the collision normal (pointing from B to A)
+    glm::vec3 v_r = v_a_point - v_b_point;
+    float v_rel = glm::dot(v_r, normal);
+
+    // Only resolve if the bodies are moving toward each other
+    if (v_rel >= 0.0f) {
+        return false;
+    }
+
+    // Inverse masses and world-space inverse inertia tensors (zero for static bodies)
+    float invMassA = bodyA.isStatic ? 0.0f : (1.0f / bodyA.M);
+    float invMassB = bodyB.isStatic ? 0.0f : (1.0f / bodyB.M);
+
+    glm::mat3 I_Ainv = bodyA.isStatic ? glm::mat3(0.0f) : calculateWorldInverseInertia(bodyA);
+    glm::mat3 I_Binv = bodyB.isStatic ? glm::mat3(0.0f) : calculateWorldInverseInertia(bodyB);
+
+    glm::vec3 angTermA = bodyA.isStatic ? glm::vec3(0.0f) : glm::cross(I_Ainv * glm::cross(x_a, normal), x_a);
+    glm::vec3 angTermB = bodyB.isStatic ? glm::vec3(0.0f) : glm::cross(I_Binv * glm::cross(x_b, normal), x_b);
+
+    float denom = invMassA + invMassB + glm::dot(angTermA + angTermB, normal);
+    if (denom <= 1e-6f) {
+        return false;
+    }
+
+    // Scalar impulse J and vector impulse J * n
+    float J = -(1.0f + restitution) * v_rel / denom;
+    glm::vec3 impulse = J * normal;
+
+    // Update linear and angular quantities for dynamic bodies only
+    if (!bodyA.isStatic) {
+        bodyA.v_cm += impulse * invMassA;
+        bodyA.L += glm::cross(x_a, impulse);
+        bodyA.w = I_Ainv * bodyA.L;
+    }
+    if (!bodyB.isStatic) {
+        bodyB.v_cm -= impulse * invMassB;
+        bodyB.L -= glm::cross(x_b, impulse);
+        bodyB.w = I_Binv * bodyB.L;
+    }
+
+    return true;
+}
