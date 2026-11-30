@@ -83,7 +83,7 @@ public:
     void applyForce(RigidBody &body, const glm::vec3 &force, const glm::vec3 &worldPoint);
 
     // resolve collision between two rigid bodies using impulse-based response
-    bool resolveCollision(RigidBody& bodyA, RigidBody& bodyB,
+    bool resolveCollision(RigidBody* bodyA, RigidBody* bodyB,
                           const glm::vec3& collisionPoint,
                           const glm::vec3& normal,
                           float restitution);

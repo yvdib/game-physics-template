@@ -17,7 +17,7 @@ private:
     float dt = 0.002f;
     int stepsPerFrame = 8;
     bool paused = false;
-    float restitution = 0.6f; // Slightly damped so boxes do not bounce indefinitely
+    float restitution = 1.0f; // Slightly damped so boxes do not bounce indefinitely
 
     // Gravity
     bool enableGravity = true;

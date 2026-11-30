@@ -60,7 +60,7 @@ void Scene3::simulateStep() {
         // 3. Check collision and resolve
         CollisionInfo info = collisionTools::checkCollisionSAT(worldFromObjA, worldFromObjB);
         if (info.isColliding) {
-            if (resolveCollision(bodies[0], bodies[1], info.collisionPointWorld, info.normalWorld, restitution) && !hasCollided) {
+            if (resolveCollision(&bodies[0], &bodies[1], info.collisionPointWorld, info.normalWorld, restitution) && !hasCollided) {
                 hasCollided = true;
                 std::cout << "=== Scene 3: Collision Detected ===\n";
                 std::cout << "Collision Point: (" << info.collisionPointWorld.x << ", " << info.collisionPointWorld.y << ", " << info.collisionPointWorld.z << ")\n";

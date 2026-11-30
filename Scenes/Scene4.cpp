@@ -14,7 +14,7 @@ void Scene4::init() {
     // ---------------------------------------------------------
     {
         RigidBody box0;
-        glm::quat r0 = glm::angleAxis(glm::radians(25.0f), glm::normalize(glm::vec3(1.0f, 0.5f, 0.2f)));
+        glm::quat r0 = glm::normalize(glm::quat(glm::vec3(0.0f)));//glm::angleAxis(glm::radians(25.0f), glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f)));
         initializeBox(box0, 1.0f, glm::vec3(0.7f, 0.7f, 0.7f),
                       glm::vec3(-0.7f, 0.5f, -0.3f), glm::vec3(0.8f, 0.0f, 0.2f),
                       r0, glm::vec3(0.0f));
@@ -45,17 +45,6 @@ void Scene4::init() {
         bodies.push_back(box3);
     }
 
-    // ---------------------------------------------------------
-    // Static Ground Floor (index 4) -> thick collider (2.0), top surface at y = -1.8
-    // ---------------------------------------------------------
-    {
-        RigidBody floor;
-        initializeBox(floor, 1.0f, glm::vec3(5.0f, 2.0f, 5.0f),
-                      glm::vec3(0.0f, -2.8f, 0.0f), glm::vec3(0.0f),
-                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-        floor.isStatic = true;
-        bodies.push_back(floor);
-    }
 
     // ---------------------------------------------------------
     // 4 Invisible Static Walls matching the 5x5x5 wireframe cube ([-2.5, 2.5])
@@ -72,13 +61,12 @@ void Scene4::init() {
         glm::vec3(6.0f, 6.0f, 2.0f),
         glm::vec3(6.0f, 6.0f, 2.0f)
     };
-    for (int w = 0; w < 4; ++w) {
+
         RigidBody wall;
-        initializeBox(wall, 1.0f, wallExtents[w], wallPositions[w], glm::vec3(0.0f),
+        initializeBox(wall, 100000.0f, wallExtents[2], wallPositions[2], glm::vec3(0.0f),
                       glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(0.0f));
         wall.isStatic = true;
         bodies.push_back(wall);
-    }
 
     selectedBody = 0;
 }
@@ -111,7 +99,7 @@ void Scene4::simulateStep() {
             if (bodies[i].isStatic) continue;
 
             if (enableGravity) {
-                applyForce(bodies[i], glm::vec3(0.0f, bodies[i].M * gravityY, 0.0f), bodies[i].x_cm);
+                applyForce(bodies[i], glm::vec3(0.0f, 0.0f, bodies[i].M * gravityY), bodies[i].x_cm);
             }
 
             if (static_cast<int>(i) == selectedBody && userForce != glm::vec3(0.0f)) {
@@ -134,20 +122,7 @@ void Scene4::simulateStep() {
 
                 CollisionInfo info = collisionTools::checkCollisionSAT(worldFromObjA, worldFromObjB);
                 if (info.isColliding) {
-                    resolveCollision(bodies[i], bodies[j], info.collisionPointWorld, info.normalWorld, restitution);
-
-                    // Positional correction to prevent sinking into the floor/other boxes under gravity
-                    const float percent = 0.4f;
-                    const float slop = 0.005f;
-                    float invMassA = bodies[i].isStatic ? 0.0f : (1.0f / bodies[i].M);
-                    float invMassB = bodies[j].isStatic ? 0.0f : (1.0f / bodies[j].M);
-                    float invMassSum = invMassA + invMassB;
-
-                    if (invMassSum > 0.0f && info.depth > slop) {
-                        glm::vec3 correction = ((info.depth - slop) / invMassSum) * percent * info.normalWorld;
-                        if (!bodies[i].isStatic) bodies[i].x_cm += correction * invMassA;
-                        if (!bodies[j].isStatic) bodies[j].x_cm -= correction * invMassB;
-                    }
+                    resolveCollision(&bodies[i], &bodies[j], info.collisionPointWorld, info.normalWorld, restitution);
                 }
             }
         }
@@ -175,6 +150,7 @@ void Scene4::onDraw(Renderer& renderer) {
             renderer.drawCube(bodies[i].x_cm, bodies[i].r, bodies[i].extent,
                               colors[i % 4]);
         }
+        renderer.drawLine(bodies[i].x_cm, bodies[i].v_cm, glm::vec3(255.0f, 0.0f, 0.0f));
     }
 
     // Render the force application point on the selected box as a small red cube
